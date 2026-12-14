@@ -1,0 +1,26 @@
+# Render "Blueprint": lets Render set the service up for you from this file.
+services:
+  - type: web
+    name: ho-ho-hotline
+    runtime: node
+    plan: free
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: LINQ_API_KEY
+        sync: false
+      - key: LINQ_WEBHOOK_SECRET
+        sync: false
+      - key: HOTLINE_NUMBER
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: CRON_SECRET
+        generateValue: true
+      - key: TZ
+        value: America/New_York
+      - key: DATABASE_PATH
+        value: hohohotline.db

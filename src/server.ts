@@ -1,0 +1,102 @@
+// The web server. Linq sends every incoming text here as a webhook.
+//
+//   POST /webhook        ← Linq calls this (signature checked)
+//   GET  /health         ← for Render's health check
+//   GET  /cron/tick      ← optional outside timer (keeps a free Render server awake + runs reminders)
+//   GET  /stats          ← traction counts for your submission (needs ?key=CRON_SECRET)
+//   POST /mock/inbound   ← MOCK mode only: pretend someone texted us ({ "from": "+1555...", "text": "START" })
+
+import express from 'express';
+import { config, isMockMode } from './config';
+import { openDb } from './db';
+import { Bot } from './bot';
+import { LinqMessenger } from './linq';
+import { MockMessenger } from './mock';
+import { verifyWebhook, parseInboundText } from './webhook';
+
+const store = openDb(config.databasePath);
+const mock = isMockMode();
+const messenger = mock
+  ? new MockMessenger((m) => console.log(`📤 to ${m.to}${m.effect ? ` [${m.effect.name}]` : ''}:\n${m.text}\n`))
+  : new LinqMessenger();
+const bot = new Bot(store, messenger);
+
+const app = express();
+
+app.get('/health', (_req, res) => {
+  res.json({ ok: true, mode: mock ? 'mock' : 'linq' });
+});
+
+// We need the RAW body to check the signature, so don't let express parse JSON here.
+app.post('/webhook', express.raw({ type: '*/*', limit: '1mb' }), (req, res) => {
+  const raw = Buffer.isBuffer(req.body) ? req.body.toString('utf8') : '';
+
+  if (!mock || config.linqWebhookSecret) {
+    if (!verifyWebhook(config.linqWebhookSecret, raw, req.headers as Record<string, string>)) {
+      console.warn('[webhook] bad or missing signature, ignored');
+      return res.status(401).send('invalid signature');
+    }
+  }
+
+  let event: any;
+  try {
+    event = JSON.parse(raw);
+  } catch {
+    return res.status(400).send('bad json');
+  }
+
+  // Answer Linq straight away (it waits max 10 seconds), then do the work.
+  res.status(200).send('ok');
+
+  if (event.event_id && !store.markEventSeen(event.event_id)) return; // duplicate delivery
+  if (event.event_type === 'message.failed') {
+    console.warn('[webhook] message failed:', event.data?.code, event.data?.reason);
+    return;
+  }
+
+  const msg = parseInboundText(event);
+  if (!msg || msg.isGroup) return; // we only run the game in 1:1 chats
+  bot.handleText(msg.from, msg.text, msg.chatId).catch((err) => console.error('[bot] error:', err));
+});
+
+// Free hosting goes to sleep when idle, and a sleeping server can't send reminders.
+// Point a free cron service (e.g. cron-job.org) at /cron/tick?key=YOUR_CRON_SECRET every 10 minutes.
+app.get('/cron/tick', async (req, res) => {
+  if (!config.cronSecret || req.query.key !== config.cronSecret) return res.status(401).send('bad key');
+  await bot.tick().catch((e) => console.error('[tick]', e));
+  res.json({ ok: true, at: new Date().toISOString() });
+});
+
+// Traction numbers for the submission (counts only, no names or numbers).
+app.get('/stats', (req, res) => {
+  if (!config.cronSecret || req.query.key !== config.cronSecret) return res.status(401).send('bad key');
+  const one = (sql: string) => (store.db.prepare(sql).get() as { n: number }).n;
+  res.json({
+    groups_started: one('SELECT count(*) AS n FROM groups'),
+    groups_with_invites_sent: one("SELECT count(*) AS n FROM groups WHERE status != 'setup'"),
+    people_joined: one("SELECT count(*) AS n FROM members WHERE status IN ('joined','ready') OR giftee_id IS NOT NULL"),
+    wish_lists_in: one('SELECT count(*) AS n FROM members WHERE wishlist IS NOT NULL'),
+    groups_drawn: one("SELECT count(*) AS n FROM groups WHERE status IN ('drawn','revealed')"),
+    groups_revealed: one("SELECT count(*) AS n FROM groups WHERE status = 'revealed'"),
+    gifts_bought: one('SELECT count(*) AS n FROM members WHERE bought = 1'),
+    unique_phones: one('SELECT count(*) AS n FROM phones'),
+  });
+});
+
+// Handy for testing a deployed MOCK server with curl.
+app.post('/mock/inbound', express.json(), async (req, res) => {
+  if (!mock) return res.status(404).send('only in mock mode');
+  const { from, text } = req.body ?? {};
+  if (!from || !text) return res.status(400).json({ error: 'need from and text' });
+  const before = (messenger as MockMessenger).sent.length;
+  await bot.handleText(String(from), String(text));
+  res.json({ replies: (messenger as MockMessenger).sent.slice(before) });
+});
+
+// Reminders + reveal run on a timer.
+setInterval(() => bot.tick().catch((e) => console.error('[tick]', e)), config.tickMinutes * 60_000);
+
+app.listen(config.port, () => {
+  console.log(`🎅 Ho Ho Hotline listening on port ${config.port} (${mock ? 'MOCK mode, no real texts' : 'LIVE Linq mode'})`);
+  if (!mock && !config.linqWebhookSecret) console.warn('⚠️  LINQ_WEBHOOK_SECRET is not set: every webhook will be rejected.');
+});
