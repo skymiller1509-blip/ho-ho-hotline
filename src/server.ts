@@ -53,7 +53,7 @@ app.get('/', (_req, res) => {
 </body></html>`);
 });
 
-app.post('/sign-test', async (req, res) => {
+app.post('/sign-test', express.json(), async (req, res) => {
   const { pub, sec, random } = req.body ?? {};
   if (!pub || !sec) return res.status(400).json({ error: 'missing keys' });
   const { createHmac, randomUUID, randomBytes } = await import('node:crypto');
