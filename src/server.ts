@@ -53,6 +53,9 @@ app.get('/', (_req, res) => {
 </body></html>`);
 });
 
+let lastRun = 'none yet';
+app.get('/sign-last', (_req, res) => { res.type('text').send(lastRun); });
+
 app.post('/sign-test', express.json(), async (req, res) => {
   const { pub, sec } = req.body ?? {};
   if (!pub || !sec) return res.status(400).json({ error: 'missing keys' });
@@ -73,7 +76,8 @@ app.post('/sign-test', express.json(), async (req, res) => {
     const r = await fetch(`https://api.qfex.com${path}`, { headers });
     lines.push(`${label} GET ${path}\nHTTP ${r.status}\n${(await r.text()).slice(0, 300)}`);
   }
-  return res.type('text').send(lines.join('\n\n'));
+  lastRun = lines.join('\n\n');
+  return res.type('text').send(lastRun);
 });
 
 app.get('/sign', (_req, res) => {
