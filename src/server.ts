@@ -23,6 +23,36 @@ const bot = new Bot(store, messenger);
 
 const app = express();
 
+app.get('/', (_req, res) => {
+  res.type('html').send(`<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ho Ho Hotline — Secret Santa, entirely by text</title>
+<style>
+  body{margin:0;font-family:Georgia,serif;background:#fdf6ec;color:#22301f;text-align:center;padding:48px 20px}
+  h1{font-size:52px;margin:8px 0;color:#b3271e}
+  .sub{font-size:20px;max-width:560px;margin:12px auto;line-height:1.5}
+  .number{display:inline-block;background:#1e5c3a;color:#fff;font-size:30px;font-weight:bold;
+    padding:16px 28px;border-radius:999px;margin:24px 0;text-decoration:none}
+  .steps{max-width:520px;margin:24px auto;text-align:left;font-size:18px;line-height:1.7}
+  a{color:#b3271e}
+</style></head><body>
+<div style="font-size:64px">🎅</div>
+<h1>Ho Ho Hotline</h1>
+<p class="sub">Secret Santa, entirely by text. No app, no sign-up, for anyone.</p>
+<a class="number" href="sms:+14152943367?&body=START">Text START to +1 (415) 294-3367</a>
+<div class="steps">
+  <p>1. The organizer texts <b>START</b> and answers a few questions.</p>
+  <p>2. Friends reply <b>YES</b> and chat about their wish list.</p>
+  <p>3. Names are drawn automatically. Nobody gets themselves, couples never match.</p>
+  <p>4. Anonymous <b>HINT</b> and <b>ASK</b>, reminders until <b>BOUGHT</b>, then a confetti reveal.</p>
+</div>
+<p><a href="https://youtu.be/8lWHOJ8JId8">Watch the 90-second demo</a> ·
+<a href="https://github.com/skymiller1509-blip/ho-ho-hotline">Code on GitHub</a></p>
+<p>Built on Linq for Merry Shipmas.</p>
+</body></html>`);
+});
+
 app.get('/health', (_req, res) => {
   res.json({ ok: true, mode: mock ? 'mock' : 'linq' });
 });
