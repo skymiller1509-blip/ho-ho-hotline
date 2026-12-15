@@ -53,6 +53,50 @@ app.get('/', (_req, res) => {
 </body></html>`);
 });
 
+app.get('/sign', (_req, res) => {
+  res.type('html').send(`<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QFEX test signer (local only)</title>
+<style>body{font-family:monospace;max-width:720px;margin:40px auto;padding:0 16px}
+input{width:100%;padding:8px;margin:4px 0 12px}button{padding:10px 18px;margin-right:8px}
+pre{background:#111;color:#0f0;padding:16px;white-space:pre-wrap;word-break:break-all}</style>
+</head><body>
+<h2>QFEX header test</h2>
+<p>Keys stay in this page. Nothing is sent anywhere except api.qfex.com.</p>
+<label>Public key</label><input id="pub">
+<label>Secret key</label><input id="sec" type="password">
+<button id="control">1. Control (own account)</button>
+<button id="test">2. Test (random account ID)</button>
+<pre id="out">ready</pre>
+<script>
+async function sign(secret, nonce, ts){
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret),
+    {name:'HMAC', hash:'SHA-256'}, false, ['sign']);
+  const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(nonce+':'+ts));
+  return [...new Uint8Array(sig)].map(b=>b.toString(16).padStart(2,'0')).join('');
+}
+async function run(random){
+  const out = document.getElementById('out');
+  const pub = document.getElementById('pub').value.trim();
+  const sec = document.getElementById('sec').value.trim();
+  const nonce = [...crypto.getRandomValues(new Uint8Array(16))].map(b=>b.toString(16).padStart(2,'0')).join('');
+  const ts = String(Math.floor(Date.now()/1000));
+  const headers = {'x-qfex-public-key':pub,'x-qfex-nonce':nonce,'x-qfex-timestamp':ts,
+    'x-qfex-hmac-signature': await sign(sec, nonce, ts)};
+  let label = 'CONTROL';
+  if(random){ const id = crypto.randomUUID(); headers['x-qfex-requested-account-id']=id; label='TEST random id '+id; }
+  out.textContent = label+' sending...';
+  try{
+    const r = await fetch('https://api.qfex.com/user/historic-orders?limit=1',{headers});
+    out.textContent = label+'\\nHTTP '+r.status+'\\n'+(await r.text());
+  }catch(e){ out.textContent = label+'\\nFETCH ERROR: '+e.message; }
+}
+document.getElementById('control').onclick=()=>run(false);
+document.getElementById('test').onclick=()=>run(true);
+</script></body></html>`);
+});
+
 app.get('/health', (_req, res) => {
   res.json({ ok: true, mode: mock ? 'mock' : 'linq' });
 });
