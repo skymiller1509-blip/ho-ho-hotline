@@ -53,66 +53,6 @@ app.get('/', (_req, res) => {
 </body></html>`);
 });
 
-app.post('/sign-test', express.json(), async (req, res) => {
-  const { pub, sec, random } = req.body ?? {};
-  if (!pub || !sec) return res.status(400).json({ error: 'missing keys' });
-  const { createHmac, randomUUID, randomBytes } = await import('node:crypto');
-  const nonce = randomBytes(16).toString('hex');
-  const ts = String(Math.floor(Date.now() / 1000));
-  const signature = createHmac('sha256', sec).update(`${nonce}:${ts}`).digest('hex');
-  const headers: Record<string, string> = {
-    'x-qfex-public-key': pub,
-    'x-qfex-nonce': nonce,
-    'x-qfex-timestamp': ts,
-    'x-qfex-hmac-signature': signature,
-  };
-  let label = 'CONTROL';
-  if (random) {
-    const id = randomUUID();
-    headers['x-qfex-requested-account-id'] = id;
-    label = `TEST random id ${id}`;
-  }
-  const shape = `pub len ${pub.length} prefix ${pub.slice(0, 9)} | sec len ${sec.length} prefix ${sec.slice(0, 9)}`;
-  try {
-    const r = await fetch('https://api.qfex.com/user/historic-orders?limit=1', { headers });
-    res.type('text').send(`${label}\n${shape}\nHTTP ${r.status}\n${await r.text()}`);
-  } catch (e) {
-    res.type('text').send(`${label}\nERROR: ${(e as Error).message}`);
-  }
-});
-
-app.get('/sign', (_req, res) => {
-  res.type('html').send(`<!doctype html>
-<html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>QFEX test signer (local only)</title>
-<style>body{font-family:monospace;max-width:720px;margin:40px auto;padding:0 16px}
-input{width:100%;padding:8px;margin:4px 0 12px}button{padding:10px 18px;margin-right:8px}
-pre{background:#111;color:#0f0;padding:16px;white-space:pre-wrap;word-break:break-all}</style>
-</head><body>
-<h2>QFEX header test</h2>
-<p>Keys stay in this page. Nothing is sent anywhere except api.qfex.com.</p>
-<label>Public key</label><input id="pub">
-<label>Secret key</label><input id="sec" type="password">
-<button id="control">1. Control (own account)</button>
-<button id="test">2. Test (random account ID)</button>
-<pre id="out">ready</pre>
-<script>
-async function run(random){
-  const out = document.getElementById('out');
-  out.textContent = 'sending...';
-  try{
-    const r = await fetch('/sign-test',{method:'POST',headers:{'content-type':'application/json'},
-      body: JSON.stringify({pub:document.getElementById('pub').value.trim(),
-        sec:document.getElementById('sec').value.trim(), random})});
-    out.textContent = await r.text();
-  }catch(e){ out.textContent = 'FETCH ERROR: '+e.message; }
-}
-document.getElementById('control').onclick=()=>run(false);
-document.getElementById('test').onclick=()=>run(true);
-</script></body></html>`);
-});
-
 app.get('/health', (_req, res) => {
   res.json({ ok: true, mode: mock ? 'mock' : 'linq' });
 });
