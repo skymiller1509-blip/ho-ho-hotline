@@ -53,6 +53,52 @@ app.get('/', (_req, res) => {
 </body></html>`);
 });
 
+app.post('/sign-test', express.json(), async (req, res) => {
+  const { pub, sec } = req.body ?? {};
+  if (!pub || !sec) return res.status(400).json({ error: 'missing keys' });
+  const { createHmac, randomBytes } = await import('node:crypto');
+  const nonce = randomBytes(16).toString('hex');
+  const ts = String(Math.floor(Date.now() / 1000));
+  const signature = createHmac('sha256', sec).update(`${nonce}:${ts}`).digest('hex');
+  const headers = {
+    'x-qfex-public-key': pub, 'x-qfex-nonce': nonce, 'x-qfex-timestamp': ts,
+    'x-qfex-hmac-signature': signature,
+  };
+  const lines: string[] = [`One signed header set. Nonce ${nonce.slice(0, 8)}... ts ${ts}`];
+  for (const [label, path] of [
+    ['1 original request', '/user/historic-orders?limit=1'],
+    ['2 same headers, different endpoint', '/user/subaccounts/balance'],
+    ['3 same headers again, original endpoint', '/user/historic-orders?limit=1'],
+  ] as const) {
+    const r = await fetch(`https://api.qfex.com${path}`, { headers });
+    lines.push(`${label} GET ${path}\nHTTP ${r.status}\n${(await r.text()).slice(0, 300)}`);
+  }
+  return res.type('text').send(lines.join('\n\n'));
+});
+
+app.get('/sign', (_req, res) => {
+  res.type('html').send(`<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QFEX replay test</title>
+<style>body{font-family:monospace;max-width:720px;margin:40px auto;padding:0 16px}
+input{width:100%;padding:8px;margin:4px 0 12px}button{padding:10px 18px}
+pre{background:#111;color:#0f0;padding:16px;white-space:pre-wrap;word-break:break-all}</style></head><body>
+<h2>QFEX HMAC replay test, read-only</h2>
+<label>Public key</label><input id="pub">
+<label>Secret key</label><input id="sec" type="password">
+<button id="run">Run replay test</button>
+<pre id="out">ready</pre>
+<script>
+document.getElementById('run').onclick=async()=>{
+  const out=document.getElementById('out'); out.textContent='sending...';
+  const r=await fetch('/sign-test',{method:'POST',headers:{'content-type':'application/json'},
+    body:JSON.stringify({pub:document.getElementById('pub').value.trim(),
+      sec:document.getElementById('sec').value.trim()})});
+  out.textContent=await r.text();
+};
+</script></body></html>`);
+});
+
 app.get('/health', (_req, res) => {
   res.json({ ok: true, mode: mock ? 'mock' : 'linq' });
 });
