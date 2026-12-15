@@ -72,9 +72,10 @@ app.post('/sign-test', express.json(), async (req, res) => {
     headers['x-qfex-requested-account-id'] = id;
     label = `TEST random id ${id}`;
   }
+  const shape = `pub len ${pub.length} prefix ${pub.slice(0, 9)} | sec len ${sec.length} prefix ${sec.slice(0, 9)}`;
   try {
     const r = await fetch('https://api.qfex.com/user/historic-orders?limit=1', { headers });
-    res.type('text').send(`${label}\nHTTP ${r.status}\n${await r.text()}`);
+    res.type('text').send(`${label}\n${shape}\nHTTP ${r.status}\n${await r.text()}`);
   } catch (e) {
     res.type('text').send(`${label}\nERROR: ${(e as Error).message}`);
   }
