@@ -53,6 +53,73 @@ app.get('/', (_req, res) => {
 </body></html>`);
 });
 
+app.post('/sign-test', express.json(), async (req, res) => {
+  const { pub, sec, mode } = req.body ?? {};
+  if (!pub || !sec) return res.status(400).json({ error: 'missing keys' });
+  const { createHmac, randomUUID, randomBytes } = await import('node:crypto');
+  const call = async (method: string, path: string, body?: unknown) => {
+    const nonce = randomBytes(16).toString('hex');
+    const ts = String(Math.floor(Date.now() / 1000));
+    const signature = createHmac('sha256', sec).update(`${nonce}:${ts}`).digest('hex');
+    const r = await fetch(`https://api.qfex.com${path}`, {
+      method,
+      headers: {
+        'x-qfex-public-key': pub, 'x-qfex-nonce': nonce, 'x-qfex-timestamp': ts,
+        'x-qfex-hmac-signature': signature, 'content-type': 'application/json',
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    return { status: r.status, text: await r.text() };
+  };
+  try {
+    if (mode === 'subaccounts') {
+      const r = await call('GET', '/user/subaccounts');
+      return res.type('text').send(`SUBACCOUNTS\nHTTP ${r.status}\n${r.text}`);
+    }
+    const own = String(req.body.own ?? '');
+    if (!own) return res.type('text').send('missing own account id');
+    if (mode === 'transfer-control') {
+      const r = await call('POST', `/user/transfer?src_account_id=${own}&dst_account_id=${own}`, { amount: 0 });
+      return res.type('text').send(`TRANSFER CONTROL own->own amount 0\nHTTP ${r.status}\n${r.text}`);
+    }
+    if (mode === 'transfer-test') {
+      const id = randomUUID();
+      const r = await call('POST', `/user/transfer?src_account_id=${id}&dst_account_id=${own}`, { amount: 0 });
+      return res.type('text').send(`TRANSFER TEST random src ${id} -> own amount 0\nHTTP ${r.status}\n${r.text}`);
+    }
+    return res.type('text').send('unknown mode');
+  } catch (e) {
+    return res.type('text').send(`ERROR: ${(e as Error).message}`);
+  }
+});
+
+app.get('/sign', (_req, res) => {
+  res.type('html').send(`<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QFEX transfer test</title>
+<style>body{font-family:monospace;max-width:720px;margin:40px auto;padding:0 16px}
+input{width:100%;padding:8px;margin:4px 0 12px}button{padding:10px 18px;margin:0 8px 8px 0}
+pre{background:#111;color:#0f0;padding:16px;white-space:pre-wrap;word-break:break-all}</style></head><body>
+<h2>QFEX transfer test, amount 0 only</h2>
+<label>Public key</label><input id="pub">
+<label>Secret key</label><input id="sec" type="password">
+<label>Own account ID</label><input id="own">
+<button data-mode="subaccounts">0. List subaccounts</button>
+<button data-mode="transfer-control">1. Control own to own</button>
+<button data-mode="transfer-test">2. Test random source</button>
+<pre id="out">ready</pre>
+<script>
+document.querySelectorAll('button').forEach(b=>b.onclick=async()=>{
+  const out=document.getElementById('out'); out.textContent='sending...';
+  const r=await fetch('/sign-test',{method:'POST',headers:{'content-type':'application/json'},
+    body:JSON.stringify({pub:document.getElementById('pub').value.trim(),
+      sec:document.getElementById('sec').value.trim(),
+      own:document.getElementById('own').value.trim(),mode:b.dataset.mode})});
+  out.textContent=await r.text();
+});
+</script></body></html>`);
+});
+
 app.get('/health', (_req, res) => {
   res.json({ ok: true, mode: mock ? 'mock' : 'linq' });
 });
