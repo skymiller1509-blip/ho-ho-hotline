@@ -72,6 +72,24 @@ app.post('/sign-test', express.json(), async (req, res) => {
     return { status: r.status, text: await r.text() };
   };
   try {
+    if (mode === 'run-all') {
+      const lines: string[] = [];
+      let own = '';
+      for (const path of ['/user/account-balances', '/user/balances', '/user/account-equities', '/user/equities', '/user/withdrawable-balance']) {
+        const r = await call('GET', path);
+        lines.push(`GET ${path} HTTP ${r.status} ${r.text.slice(0, 300)}`);
+        const m = r.text.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
+        if (r.status === 200 && m) { own = m[0]; break; }
+      }
+      if (!own) return res.type('text').send(lines.join('\n') + '\nNO OWN ID FOUND');
+      lines.push(`OWN ID found (redacted in report): ${own.slice(0, 4)}...${own.slice(-4)}`);
+      const c = await call('POST', `/user/transfer?src_account_id=${own}&dst_account_id=${own}`, { amount: 0 });
+      lines.push(`TRANSFER CONTROL own->own amount 0\nHTTP ${c.status}\n${c.text}`);
+      const id = randomUUID();
+      const t = await call('POST', `/user/transfer?src_account_id=${id}&dst_account_id=${own}`, { amount: 0 });
+      lines.push(`TRANSFER TEST random src ${id} -> own amount 0\nHTTP ${t.status}\n${t.text}`);
+      return res.type('text').send(lines.join('\n'));
+    }
     if (mode === 'subaccounts') {
       const r = await call('GET', '/user/subaccounts');
       return res.type('text').send(`SUBACCOUNTS\nHTTP ${r.status}\n${r.text}`);
@@ -104,6 +122,7 @@ pre{background:#111;color:#0f0;padding:16px;white-space:pre-wrap;word-break:brea
 <label>Public key</label><input id="pub">
 <label>Secret key</label><input id="sec" type="password">
 <label>Own account ID</label><input id="own">
+<button data-mode="run-all">Run all (find own ID, control, one test)</button>
 <button data-mode="subaccounts">0. List subaccounts</button>
 <button data-mode="transfer-control">1. Control own to own</button>
 <button data-mode="transfer-test">2. Test random source</button>
