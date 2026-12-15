@@ -75,7 +75,7 @@ app.post('/sign-test', express.json(), async (req, res) => {
     if (mode === 'run-all') {
       const lines: string[] = [];
       let own = '';
-      for (const path of ['/user/account-balances', '/user/balances', '/user/account-equities', '/user/equities', '/user/withdrawable-balance']) {
+      for (const path of ['/user/subaccounts/balance', '/user/subaccounts/equity']) {
         const r = await call('GET', path);
         lines.push(`GET ${path} HTTP ${r.status} ${r.text.slice(0, 300)}`);
         const m = r.text.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
